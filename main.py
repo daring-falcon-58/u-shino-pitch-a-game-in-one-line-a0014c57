@@ -31,14 +31,25 @@ LINE = "MEND: you run a repair shop for broken hearts \u2014 every heart you men
 # entry whose hash it does not recognise.
 EXPECTED_SHA256 = "a4a69f681a5b886057c73e65b268c20b4f2d93e02c234ad49a63ce0d763e87f9"
 
+ENTRY_BYTES = LINE.encode("utf-8")
+
+
+def validate(data: bytes) -> None:
+    """One check for every copy of the entry: gate + hash. Used at import
+    time (so a bad edit fails before anything is written) and after the
+    write-back read (so a partial write or encoding surprise fails loudly
+    instead of submitting a corrupted entry)."""
+    text = data.decode("utf-8")
+    if not 1 <= len(text) <= 140:
+        raise ValueError(f"entry is {len(text)} chars, outside the 1-140 gate")
+    if hashlib.sha256(data).hexdigest() != EXPECTED_SHA256:
+        raise ValueError("entry does not match EXPECTED_SHA256 — line and gate disagree")
+
+
 # The competition gate is 1-140 characters; fail loudly at import time if a
 # future edit ever pushes the line outside it, instead of silently writing
 # a grader-rejected entry.
-if not 1 <= len(LINE) <= 140:
-    raise ValueError(f"entry is {len(LINE)} chars, outside the 1-140 gate")
-
-if hashlib.sha256(LINE.encode("utf-8")).hexdigest() != EXPECTED_SHA256:
-    raise ValueError("entry does not match EXPECTED_SHA256 — line and gate disagree")
+validate(ENTRY_BYTES)
 
 
 def main():
@@ -47,15 +58,13 @@ def main():
     path = os.path.join(out_dir, "entry.txt")
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(LINE)
-    # Write-back verification: read the file back and compare bytes, so a
-    # partial write or encoding surprise fails loudly instead of submitting
-    # a corrupted entry.
+    # Write-back verification: read the file back and run the same check,
+    # so the file on disk is proven byte-identical to the validated entry.
     with open(path, "rb") as f:
         data = f.read()
-    if data != LINE.encode("utf-8"):
+    if data != ENTRY_BYTES:
         raise OSError(f"{path} does not match the entry line after write")
-    if hashlib.sha256(data).hexdigest() != EXPECTED_SHA256:
-        raise OSError(f"{path} sha256 mismatch after write")
+    validate(data)
 
 
 if __name__ == "__main__":
